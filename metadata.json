@@ -1,0 +1,5 @@
+{
+  "name": "Plate Barbell Racking Calculator",
+  "description": "A calculator to determine the combination of plates to load on a barbell to reach a target weight. Features a visual representation of the loaded bar and an integrated AI chatbot for fitness questions.",
+  "requestFramePermissions": []
+}
