@@ -6,6 +6,7 @@ export enum Unit {
 export enum EquipmentMode {
   BARBELL = "barbell",
   DUMBBELL = "dumbbell",
+  MACHINE = "machine",
 }
 
 export interface Plate {
@@ -33,6 +34,13 @@ export interface DumbbellResult {
 export interface DumbbellCalculationResult {
   dumbbell1: DumbbellResult;
   dumbbell2?: DumbbellResult;
+  remainder: number;
+  error?: string;
+}
+
+export interface MachineCalculationResult {
+  plates: Plate[];
+  loadedWeight: number;
   remainder: number;
   error?: string;
 }

@@ -7,13 +7,16 @@ import {
   EquipmentMode,
   DumbbellCalculationResult,
   DumbbellResult,
+  MachineCalculationResult,
 } from "./types";
 import { LB_PLATES, KG_PLATES, PLATE_COLORS } from "./constants";
 import Barbell from "./components/Barbell";
 import Dumbbell from "./components/Dumbbell";
+import Machine from "./components/Machine";
 import Chatbot from "./components/Chatbot";
 import CombinationsTable from "./components/CombinationsTable";
 import DumbbellCombinationsTable from "./components/DumbbellCombinationsTable";
+import MachineCombinationsTable from "./components/MachineCombinationsTable";
 
 const LOCAL_STORAGE_KEY = "barbell-calculator-data-v2";
 
@@ -30,6 +33,10 @@ const App: React.FC = () => {
   const [handleWeight, setHandleWeight] = useState<string>("5");
   const [dumbbellCalculationResult, setDumbbellCalculationResult] =
     useState<DumbbellCalculationResult | null>(null);
+
+  // Machine-specific state
+  const [machineCalculationResult, setMachineCalculationResult] =
+    useState<MachineCalculationResult | null>(null);
 
   const [plateInventory, setPlateInventory] = useState<PlateInventory>({});
   const [customPlates, setCustomPlates] = useState<{ [key in Unit]: Plate[] }>({
@@ -458,6 +465,43 @@ const App: React.FC = () => {
     }
   }, [totalLift, handleWeight, plateInventory, availablePlates, dumbbellCount]);
 
+  const calculateMachine = useCallback(() => {
+    setShowCombinations(false);
+    const targetWeight = parseFloat(totalLift);
+
+    if (isNaN(targetWeight) || targetWeight <= 0) {
+      setMachineCalculationResult({
+        error: "Please enter a valid, positive weight.",
+        plates: [],
+        loadedWeight: 0,
+        remainder: 0,
+      });
+      return;
+    }
+
+    // For machines, we can use ALL available plates (no pairing needed)
+    let remainingWeight = targetWeight;
+    const plates: Plate[] = [];
+
+    for (const plate of availablePlates) {
+      const plateWeight = plate.weight;
+      let plateCount = plateInventory[plateWeight] || 0;
+
+      while (remainingWeight >= plateWeight && plateCount > 0) {
+        plates.push(plate);
+        remainingWeight -= plateWeight;
+        plateCount--;
+      }
+    }
+
+    const loadedWeight = targetWeight - remainingWeight;
+    setMachineCalculationResult({
+      plates,
+      loadedWeight,
+      remainder: remainingWeight,
+    });
+  }, [totalLift, plateInventory, availablePlates]);
+
   const renderResult = () => {
     if (!calculationResult) return null;
     if (calculationResult.error) {
@@ -629,18 +673,81 @@ const App: React.FC = () => {
     );
   };
 
+  const renderMachineResult = () => {
+    if (!machineCalculationResult) return null;
+    if (machineCalculationResult.error) {
+      return (
+        <div className="mt-6 p-4 bg-red-900/50 border border-red-700 text-red-300 rounded-md">
+          {machineCalculationResult.error}
+        </div>
+      );
+    }
+
+    const plateSummary = machineCalculationResult.plates.reduce(
+      (acc, plate) => {
+        acc[plate.weight] = (acc[plate.weight] || 0) + 1;
+        return acc;
+      },
+      {} as Record<number, number>
+    );
+
+    return (
+      <div className="mt-8 p-6 bg-slate-800 rounded-lg shadow-lg">
+        <h2 className="text-2xl font-bold text-center text-blue-400 mb-4">
+          Machine Calculation Result
+        </h2>
+        <div className="text-center mb-4">
+          <p className="text-lg text-slate-300">Total Loaded Weight</p>
+          <p className="text-4xl font-bold tracking-tight">
+            {machineCalculationResult.loadedWeight.toFixed(2)} {unit}
+          </p>
+          {machineCalculationResult.remainder > 0.01 && (
+            <p className="text-sm text-yellow-400 mt-1">
+              (Could not make exact weight, off by{" "}
+              {machineCalculationResult.remainder.toFixed(2)} {unit})
+            </p>
+          )}
+        </div>
+
+        <div className="border-t border-slate-700 pt-4">
+          <h3 className="text-lg font-semibold text-slate-300 mb-2">Plates:</h3>
+          {Object.keys(plateSummary).length > 0 ? (
+            <ul className="list-disc list-inside space-y-1 text-slate-300">
+              {Object.entries(plateSummary).map(([weight, count]) => (
+                <li key={weight}>
+                  {count} x {weight} {unit}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-slate-400">No plates needed.</p>
+          )}
+        </div>
+        <Machine plates={machineCalculationResult.plates} unit={unit} />
+      </div>
+    );
+  };
+
   return (
     <div className="min-h-screen p-4 sm:p-6 md:p-8 flex flex-col items-center">
       <div className="w-full max-w-4xl mx-auto">
         <header className="text-center mb-8">
           <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-cyan-300">
             Plate{" "}
-            {equipmentMode === EquipmentMode.BARBELL ? "Barbell" : "Dumbbell"}{" "}
+            {equipmentMode === EquipmentMode.BARBELL
+              ? "Barbell"
+              : equipmentMode === EquipmentMode.DUMBBELL
+              ? "Dumbbell"
+              : "Machine"}{" "}
             Racking Calculator
           </h1>
           <p className="mt-2 text-lg text-slate-400">
             Calculate the plates you need to load on your{" "}
-            {equipmentMode === EquipmentMode.BARBELL ? "barbell" : "dumbbells"}
+            {equipmentMode === EquipmentMode.BARBELL
+              ? "barbell"
+              : equipmentMode === EquipmentMode.DUMBBELL
+              ? "dumbbells"
+              : "machine"}
           </p>
         </header>
 
@@ -656,6 +763,7 @@ const App: React.FC = () => {
                   setEquipmentMode(EquipmentMode.BARBELL);
                   setCalculationResult(null);
                   setDumbbellCalculationResult(null);
+                  setMachineCalculationResult(null);
                 }}
                 className={`px-6 py-2 rounded-md font-semibold transition-all ${
                   equipmentMode === EquipmentMode.BARBELL
@@ -670,6 +778,7 @@ const App: React.FC = () => {
                   setEquipmentMode(EquipmentMode.DUMBBELL);
                   setCalculationResult(null);
                   setDumbbellCalculationResult(null);
+                  setMachineCalculationResult(null);
                 }}
                 className={`px-6 py-2 rounded-md font-semibold transition-all ${
                   equipmentMode === EquipmentMode.DUMBBELL
@@ -678,6 +787,21 @@ const App: React.FC = () => {
                 }`}
               >
                 Dumbbell
+              </button>
+              <button
+                onClick={() => {
+                  setEquipmentMode(EquipmentMode.MACHINE);
+                  setCalculationResult(null);
+                  setDumbbellCalculationResult(null);
+                  setMachineCalculationResult(null);
+                }}
+                className={`px-6 py-2 rounded-md font-semibold transition-all ${
+                  equipmentMode === EquipmentMode.MACHINE
+                    ? "bg-blue-600 text-white ring-2 ring-blue-400"
+                    : "bg-slate-700 text-slate-300 hover:bg-slate-600"
+                }`}
+              >
+                Machine
               </button>
             </div>
           </div>
@@ -853,6 +977,53 @@ const App: React.FC = () => {
             </>
           )}
 
+          {/* Machine Mode Inputs */}
+          {equipmentMode === EquipmentMode.MACHINE && (
+            <>
+              <div className="grid grid-cols-1 gap-6 items-end">
+                <div>
+                  <label
+                    htmlFor="machine-weight"
+                    className="block text-sm font-medium text-slate-300 mb-1"
+                  >
+                    Target Weight
+                  </label>
+                  <div className="flex">
+                    <input
+                      id="machine-weight"
+                      type="number"
+                      value={totalLift}
+                      onChange={(e) => setTotalLift(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded-l-md focus:outline-none focus:ring-2 focus:ring-blue-500 transition"
+                      placeholder="e.g., 100"
+                    />
+                    <button
+                      onClick={() =>
+                        handleUnitChange(unit === Unit.LB ? Unit.KG : Unit.LB)
+                      }
+                      className="px-4 py-2 bg-slate-600 border border-slate-600 rounded-r-md hover:bg-slate-500 font-semibold transition-colors"
+                    >
+                      {unit}
+                    </button>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-2">
+                    Only plate weight is counted (no bar or handle weight
+                    needed)
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-6">
+                <button
+                  onClick={calculateMachine}
+                  className="w-full py-3 bg-blue-600 text-white font-bold text-lg rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-slate-800 transition-transform active:scale-95"
+                >
+                  Calculate Plates
+                </button>
+              </div>
+            </>
+          )}
+
           <div className="mt-4 text-center">
             <button
               onClick={() => {
@@ -860,6 +1031,7 @@ const App: React.FC = () => {
                 if (!showCombinations) {
                   setCalculationResult(null);
                   setDumbbellCalculationResult(null);
+                  setMachineCalculationResult(null);
                 }
               }}
               className="px-6 py-2 text-sm bg-slate-700 text-slate-300 font-semibold rounded-md hover:bg-slate-600 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:ring-offset-2 focus:ring-offset-slate-800 transition"
@@ -1005,7 +1177,9 @@ const App: React.FC = () => {
                 <p className="text-xs text-slate-500 mt-4">
                   {equipmentMode === EquipmentMode.BARBELL
                     ? "Enter the quantity of each plate available for one side of the bar."
-                    : "Enter the total quantity of each plate available (will be distributed across dumbbells)."}
+                    : equipmentMode === EquipmentMode.DUMBBELL
+                    ? "Enter the total quantity of each plate available (will be distributed across dumbbells)."
+                    : "Enter the total quantity of each plate available (all plates can be used on the single stack)."}
                 </p>
               </div>
             </details>
@@ -1014,7 +1188,9 @@ const App: React.FC = () => {
 
         {equipmentMode === EquipmentMode.BARBELL
           ? renderResult()
-          : renderDumbbellResult()}
+          : equipmentMode === EquipmentMode.DUMBBELL
+          ? renderDumbbellResult()
+          : renderMachineResult()}
 
         {showCombinations && (
           <>
@@ -1025,13 +1201,19 @@ const App: React.FC = () => {
                 plateInventory={plateInventory}
                 availablePlates={availablePlates}
               />
-            ) : (
+            ) : equipmentMode === EquipmentMode.DUMBBELL ? (
               <DumbbellCombinationsTable
                 handleWeight={parseFloat(handleWeight) || 0}
                 unit={unit}
                 plateInventory={plateInventory}
                 availablePlates={availablePlates}
                 dumbbellCount={dumbbellCount}
+              />
+            ) : (
+              <MachineCombinationsTable
+                unit={unit}
+                plateInventory={plateInventory}
+                availablePlates={availablePlates}
               />
             )}
           </>
