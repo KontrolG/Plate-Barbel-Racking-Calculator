@@ -200,7 +200,7 @@ const MachineCombinationsTable: React.FC<MachineCombinationsTableProps> = ({
           <p className="text-sm mt-2">Try adjusting your filter settings.</p>
         </div>
       ) : (
-        <div className="overflow-x-auto max-h-[60vh] rounded-md">
+        <div className="overflow-x-auto max-h-[80vh] rounded-md">
           <table className="w-full text-left table-auto">
             <thead className="bg-slate-700/50 sticky top-0">
               <tr>
@@ -245,6 +245,53 @@ const MachineCombinationsTable: React.FC<MachineCombinationsTableProps> = ({
                 )
               )}
             </tbody>
+            <tfoot className="bg-slate-700/70 border-t-2 border-slate-600 sticky bottom-0">
+              <tr>
+                <td colSpan={4} className="p-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+                    <div className="text-center">
+                      <span className="text-slate-400 block">
+                        Total Combinations
+                      </span>
+                      <span className="text-slate-200 font-semibold text-lg">
+                        {filteredCombinations.length}
+                      </span>
+                    </div>
+                    <div className="text-center">
+                      <span className="text-slate-400 block">Weight Range</span>
+                      <span className="text-slate-200 font-semibold text-lg">
+                        {filteredCombinations[0]?.totalWeight.toFixed(2)} -{" "}
+                        {filteredCombinations[
+                          filteredCombinations.length - 1
+                        ]?.totalWeight.toFixed(2)}{" "}
+                        {unit}
+                      </span>
+                    </div>
+                    <div className="text-center">
+                      <span className="text-slate-400 block">
+                        Avg. Increment
+                      </span>
+                      <span className="text-slate-200 font-semibold text-lg">
+                        {(() => {
+                          const increments = filteredCombinations
+                            .map((c) => c.increment?.weight)
+                            .filter(
+                              (w): w is number =>
+                                w !== null && w !== undefined && w > 0
+                            );
+                          const avg =
+                            increments.length > 0
+                              ? increments.reduce((a, b) => a + b, 0) /
+                                increments.length
+                              : 0;
+                          return `${avg.toFixed(2)} ${unit}`;
+                        })()}
+                      </span>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       )}
