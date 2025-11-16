@@ -5,7 +5,7 @@ import Barbell from "./Barbell";
 interface Combination {
   totalWeight: number;
   platesPerSide: Plate[];
-  increment: number | null;
+  increment: { weight: number; percentage: number } | null;
 }
 
 interface CombinationsTableProps {
@@ -19,13 +19,10 @@ const formatPlates = (plates: Plate[], unit: Unit): string => {
   if (!plates || plates.length === 0) {
     return "Bar only";
   }
-  const summary = plates.reduce(
-    (acc, plate) => {
-      acc[plate.weight] = (acc[plate.weight] || 0) + 1;
-      return acc;
-    },
-    {} as Record<number, number>,
-  );
+  const summary = plates.reduce((acc, plate) => {
+    acc[plate.weight] = (acc[plate.weight] || 0) + 1;
+    return acc;
+  }, {} as Record<number, number>);
 
   return Object.entries(summary)
     .sort(([weightA], [weightB]) => Number(weightB) - Number(weightA))
@@ -74,7 +71,7 @@ const CombinationsTable: React.FC<CombinationsTableProps> = ({
       ([sideWeight, plates]) => ({
         totalWeight: barWeight + sideWeight * 2,
         platesPerSide: plates,
-      }),
+      })
     );
 
     allLifts.sort((a, b) => a.totalWeight - b.totalWeight);
@@ -86,9 +83,10 @@ const CombinationsTable: React.FC<CombinationsTableProps> = ({
         }
         const prevWeight = arr[index - 1].totalWeight;
         if (prevWeight <= 0) return { ...lift, increment: null };
-        const increment = ((lift.totalWeight - prevWeight) / prevWeight) * 100;
-        return { ...lift, increment };
-      },
+        const weightDiff = lift.totalWeight - prevWeight;
+        const percentage = (weightDiff / prevWeight) * 100;
+        return { ...lift, increment: { weight: weightDiff, percentage } };
+      }
     );
 
     return resultsWithIncrement;
@@ -130,7 +128,7 @@ const CombinationsTable: React.FC<CombinationsTableProps> = ({
                 Plates Per Side
               </th>
               <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
-                % Increase
+                Increase
               </th>
               <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
                 Visual
@@ -150,8 +148,10 @@ const CombinationsTable: React.FC<CombinationsTableProps> = ({
                   {formatPlates(platesPerSide, unit)}
                 </td>
                 <td className="p-3 text-slate-300 whitespace-nowrap">
-                  {increment !== null && increment > 0
-                    ? `+${increment.toFixed(2)}%`
+                  {increment !== null && increment.weight > 0
+                    ? `+${increment.weight.toFixed(
+                        2
+                      )} ${unit} (+${increment.percentage.toFixed(2)}%)`
                     : "—"}
                 </td>
                 <td className="p-3">

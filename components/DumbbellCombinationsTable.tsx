@@ -5,7 +5,7 @@ import Dumbbell from "./Dumbbell";
 interface DumbbellCombination {
   weight: number;
   platesPerSide: Plate[];
-  increment: number | null;
+  increment: { weight: number; percentage: number } | null;
 }
 
 interface PairCombination {
@@ -14,7 +14,7 @@ interface PairCombination {
   dumbbell2Weight: number;
   dumbbell2Plates: Plate[];
   totalWeight: number;
-  increment: number | null;
+  increment: { weight: number; percentage: number } | null;
 }
 
 interface DumbbellCombinationsTableProps {
@@ -97,8 +97,9 @@ const DumbbellCombinationsTable: React.FC<DumbbellCombinationsTableProps> = ({
         }
         const prevWeight = arr[index - 1].weight;
         if (prevWeight <= 0) return { ...combo, increment: null };
-        const increment = ((combo.weight - prevWeight) / prevWeight) * 100;
-        return { ...combo, increment };
+        const weightDiff = combo.weight - prevWeight;
+        const percentage = (weightDiff / prevWeight) * 100;
+        return { ...combo, increment: { weight: weightDiff, percentage } };
       }
     );
 
@@ -175,9 +176,9 @@ const DumbbellCombinationsTable: React.FC<DumbbellCombinationsTableProps> = ({
         }
         const prevWeight = arr[index - 1].dumbbell1Weight;
         if (prevWeight <= 0) return { ...combo, increment: null };
-        const increment =
-          ((combo.dumbbell1Weight - prevWeight) / prevWeight) * 100;
-        return { ...combo, increment };
+        const weightDiff = combo.dumbbell1Weight - prevWeight;
+        const percentage = (weightDiff / prevWeight) * 100;
+        return { ...combo, increment: { weight: weightDiff, percentage } };
       }
     );
 
@@ -222,7 +223,7 @@ const DumbbellCombinationsTable: React.FC<DumbbellCombinationsTableProps> = ({
                   Plates Per Side
                 </th>
                 <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
-                  % Increase
+                  Increase
                 </th>
                 <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
                   Visual
@@ -243,8 +244,10 @@ const DumbbellCombinationsTable: React.FC<DumbbellCombinationsTableProps> = ({
                       {formatPlates(platesPerSide, unit)}
                     </td>
                     <td className="p-3 text-slate-300 whitespace-nowrap">
-                      {increment !== null && increment > 0
-                        ? `+${increment.toFixed(2)}%`
+                      {increment !== null && increment.weight > 0
+                        ? `+${increment.weight.toFixed(
+                            2
+                          )} ${unit} (+${increment.percentage.toFixed(2)}%)`
                         : "—"}
                     </td>
                     <td className="p-3">
@@ -292,7 +295,7 @@ const DumbbellCombinationsTable: React.FC<DumbbellCombinationsTableProps> = ({
                 Plates Per Side
               </th>
               <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
-                % Increase
+                Increase
               </th>
               <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
                 Visual
@@ -312,8 +315,10 @@ const DumbbellCombinationsTable: React.FC<DumbbellCombinationsTableProps> = ({
                   {formatPlates(combo.dumbbell1Plates, unit)}
                 </td>
                 <td className="p-3 text-slate-300 whitespace-nowrap">
-                  {combo.increment !== null && combo.increment > 0
-                    ? `+${combo.increment.toFixed(2)}%`
+                  {combo.increment !== null && combo.increment.weight > 0
+                    ? `+${combo.increment.weight.toFixed(
+                        2
+                      )} ${unit} (+${combo.increment.percentage.toFixed(2)}%)`
                     : "—"}
                 </td>
                 <td className="p-3">
