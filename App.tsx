@@ -1,9 +1,19 @@
 import React, { useState, useMemo, useCallback, useEffect } from "react";
-import { Unit, Plate, PlateInventory, CalculationResult } from "./types";
+import {
+  Unit,
+  Plate,
+  PlateInventory,
+  CalculationResult,
+  EquipmentMode,
+  DumbbellCalculationResult,
+  DumbbellResult,
+} from "./types";
 import { LB_PLATES, KG_PLATES, PLATE_COLORS } from "./constants";
 import Barbell from "./components/Barbell";
+import Dumbbell from "./components/Dumbbell";
 import Chatbot from "./components/Chatbot";
 import CombinationsTable from "./components/CombinationsTable";
+import DumbbellCombinationsTable from "./components/DumbbellCombinationsTable";
 
 const LOCAL_STORAGE_KEY = "barbell-calculator-data-v2";
 
@@ -11,6 +21,15 @@ const App: React.FC = () => {
   const [totalLift, setTotalLift] = useState<string>("225");
   const [barWeight, setBarWeight] = useState<string>("45");
   const [unit, setUnit] = useState<Unit>(Unit.LB);
+
+  // Dumbbells-specific state
+  const [equipmentMode, setEquipmentMode] = useState<EquipmentMode>(
+    EquipmentMode.BARBELL
+  );
+  const [dumbbellCount, setDumbbellCount] = useState<1 | 2>(2);
+  const [handleWeight, setHandleWeight] = useState<string>("5");
+  const [dumbbellCalculationResult, setDumbbellCalculationResult] =
+    useState<DumbbellCalculationResult | null>(null);
 
   const [plateInventory, setPlateInventory] = useState<PlateInventory>({});
   const [customPlates, setCustomPlates] = useState<{ [key in Unit]: Plate[] }>({
@@ -29,10 +48,24 @@ const App: React.FC = () => {
     try {
       const savedData = localStorage.getItem(LOCAL_STORAGE_KEY);
       if (savedData) {
-        const { unit, inventory, customPlates } = JSON.parse(savedData);
+        const {
+          unit,
+          inventory,
+          customPlates,
+          totalLift,
+          barWeight,
+          handleWeight,
+          equipmentMode,
+          dumbbellCount,
+        } = JSON.parse(savedData);
         setUnit(unit || Unit.LB);
         setPlateInventory(inventory || {});
         setCustomPlates(customPlates || { lb: [], kg: [] });
+        if (totalLift !== undefined) setTotalLift(totalLift);
+        if (barWeight !== undefined) setBarWeight(barWeight);
+        if (handleWeight !== undefined) setHandleWeight(handleWeight);
+        if (equipmentMode !== undefined) setEquipmentMode(equipmentMode);
+        if (dumbbellCount !== undefined) setDumbbellCount(dumbbellCount);
       } else {
         const initialInventory = {
           ...Object.fromEntries(LB_PLATES.map((p) => [p.weight, 0])),
@@ -56,16 +89,30 @@ const App: React.FC = () => {
         unit,
         inventory: plateInventory,
         customPlates,
+        totalLift,
+        barWeight,
+        handleWeight,
+        equipmentMode,
+        dumbbellCount,
       });
       localStorage.setItem(LOCAL_STORAGE_KEY, dataToSave);
     }
-  }, [unit, plateInventory, customPlates]);
+  }, [
+    unit,
+    plateInventory,
+    customPlates,
+    totalLift,
+    barWeight,
+    handleWeight,
+    equipmentMode,
+    dumbbellCount,
+  ]);
 
   const availablePlates = useMemo(() => {
     const standardPlates = unit === Unit.LB ? LB_PLATES : KG_PLATES;
     const currentCustomPlates = customPlates[unit] || [];
     return [...standardPlates, ...currentCustomPlates].sort(
-      (a, b) => b.weight - a.weight,
+      (a, b) => b.weight - a.weight
     );
   }, [unit, customPlates]);
 
@@ -144,7 +191,7 @@ const App: React.FC = () => {
   const handleRemoveCustomPlate = (weightToRemove: number) => {
     if (
       !window.confirm(
-        `Are you sure you want to remove the ${weightToRemove} ${unit} plate? This cannot be undone.`,
+        `Are you sure you want to remove the ${weightToRemove} ${unit} plate? This cannot be undone.`
       )
     )
       return;
@@ -219,6 +266,198 @@ const App: React.FC = () => {
     });
   }, [totalLift, barWeight, plateInventory, availablePlates]);
 
+  const calculateDumbbells = useCallback(() => {
+    setShowCombinations(false);
+    const targetWeight = parseFloat(totalLift);
+    const handle = parseFloat(handleWeight);
+
+    if (
+      isNaN(targetWeight) ||
+      isNaN(handle) ||
+      targetWeight <= 0 ||
+      handle < 0
+    ) {
+      setDumbbellCalculationResult({
+        error: "Please enter valid, positive weights.",
+        dumbbell1: { platesPerSide: [], loadedWeight: handle },
+        remainder: 0,
+      });
+      return;
+    }
+
+    if (targetWeight < handle) {
+      setDumbbellCalculationResult({
+        error: "Target weight cannot be less than the handle weight.",
+        dumbbell1: { platesPerSide: [], loadedWeight: handle },
+        remainder: 0,
+      });
+      return;
+    }
+
+    // Weight needed for plates per dumbbell
+    const weightForPlatesPerDumbbell = targetWeight - handle;
+    const weightPerSide = weightForPlatesPerDumbbell / 2;
+
+    if (dumbbellCount === 1) {
+      // For a single dumbbell, inventory counts represent total plates.
+      // Each plate added to one side requires a matching plate on the other side.
+      const dumbbell1Plates: Plate[] = [];
+      let remainingWeight = weightPerSide;
+
+      for (const plate of availablePlates) {
+        const plateWeight = plate.weight;
+        const totalAvailable = plateInventory[plateWeight] || 0;
+        let pairsAvailable = Math.floor(totalAvailable / 2);
+
+        while (remainingWeight >= plateWeight && pairsAvailable > 0) {
+          dumbbell1Plates.push(plate);
+          remainingWeight -= plateWeight;
+          pairsAvailable--;
+        }
+      }
+
+      const dumbbell1Weight = handle + (weightPerSide - remainingWeight) * 2;
+      const totalRemainder = remainingWeight * 2;
+
+      setDumbbellCalculationResult({
+        dumbbell1: {
+          platesPerSide: dumbbell1Plates,
+          loadedWeight: dumbbell1Weight,
+        },
+        remainder: totalRemainder,
+      });
+    } else {
+      // For a pair of dumbbells, find ALL possible ways to distribute plates
+      // and show the one that gets closest to the target weight
+      const generateCombinations = (
+        inventory: PlateInventory
+      ): Array<{ sideWeight: number; plates: Plate[] }> => {
+        const combos: Map<number, Plate[]> = new Map();
+        combos.set(0, []);
+
+        for (const plate of availablePlates) {
+          const totalAvailable = inventory[plate.weight] || 0;
+          const availablePairs = Math.floor(totalAvailable / 2);
+          if (availablePairs === 0) continue;
+
+          const currentCombos = Array.from(combos.entries());
+          for (let i = 1; i <= availablePairs; i++) {
+            const addedWeight = i * plate.weight;
+            const addedPlates = Array(i).fill(plate);
+
+            for (const [existingWeight, existingPlates] of currentCombos) {
+              const newWeight = existingWeight + addedWeight;
+              if (!combos.has(newWeight)) {
+                combos.set(newWeight, [...existingPlates, ...addedPlates]);
+              }
+            }
+          }
+        }
+
+        return Array.from(combos.entries()).map(([sideWeight, plates]) => ({
+          sideWeight,
+          plates,
+        }));
+      };
+
+      // Generate all possible combinations for dumbbell 1
+      const db1Combinations = generateCombinations(plateInventory);
+
+      let bestCombination: {
+        db1Plates: Plate[];
+        db2Plates: Plate[];
+        db1Weight: number;
+        db2Weight: number;
+        totalDifference: number;
+      } | null = null;
+
+      // Try each combination for dumbbell 1
+      for (const {
+        sideWeight: db1SideWeight,
+        plates: db1Plates,
+      } of db1Combinations) {
+        // Calculate remaining inventory
+        const remainingInventory = { ...plateInventory };
+        const db1PlateCounts = db1Plates.reduce<Record<number, number>>(
+          (acc, plate) => {
+            acc[plate.weight] = (acc[plate.weight] || 0) + 1;
+            return acc;
+          },
+          {}
+        );
+
+        for (const [weight, count] of Object.entries(db1PlateCounts)) {
+          const numericWeight = Number(weight);
+          remainingInventory[numericWeight] = Math.max(
+            0,
+            (remainingInventory[numericWeight] || 0) - count * 2
+          );
+        }
+
+        // Generate combinations for dumbbell 2 with remaining inventory
+        const db2Combinations = generateCombinations(remainingInventory);
+
+        for (const {
+          sideWeight: db2SideWeight,
+          plates: db2Plates,
+        } of db2Combinations) {
+          const db1Weight = handle + db1SideWeight * 2;
+          const db2Weight = handle + db2SideWeight * 2;
+
+          // Calculate how far we are from target (for both dumbbells)
+          const db1Difference = Math.abs(targetWeight - db1Weight);
+          const db2Difference = Math.abs(targetWeight - db2Weight);
+          const totalDifference = db1Difference + db2Difference;
+
+          // Keep track of the best combination (closest to target)
+          if (
+            !bestCombination ||
+            totalDifference < bestCombination.totalDifference
+          ) {
+            bestCombination = {
+              db1Plates,
+              db2Plates,
+              db1Weight,
+              db2Weight,
+              totalDifference,
+            };
+          }
+        }
+      }
+
+      if (bestCombination) {
+        const totalRemainder =
+          Math.abs(targetWeight - bestCombination.db1Weight) +
+          Math.abs(targetWeight - bestCombination.db2Weight);
+
+        setDumbbellCalculationResult({
+          dumbbell1: {
+            platesPerSide: bestCombination.db1Plates,
+            loadedWeight: bestCombination.db1Weight,
+          },
+          dumbbell2: {
+            platesPerSide: bestCombination.db2Plates,
+            loadedWeight: bestCombination.db2Weight,
+          },
+          remainder: totalRemainder,
+        });
+      } else {
+        // No plates available
+        setDumbbellCalculationResult({
+          dumbbell1: {
+            platesPerSide: [],
+            loadedWeight: handle,
+          },
+          dumbbell2: {
+            platesPerSide: [],
+            loadedWeight: handle,
+          },
+          remainder: (targetWeight - handle) * 2,
+        });
+      }
+    }
+  }, [totalLift, handleWeight, plateInventory, availablePlates, dumbbellCount]);
+
   const renderResult = () => {
     if (!calculationResult) return null;
     if (calculationResult.error) {
@@ -234,7 +473,7 @@ const App: React.FC = () => {
         acc[plate.weight] = (acc[plate.weight] || 0) + 1;
         return acc;
       },
-      {} as Record<number, number>,
+      {} as Record<number, number>
     );
 
     return (
@@ -276,94 +515,366 @@ const App: React.FC = () => {
     );
   };
 
+  const renderDumbbellResult = () => {
+    if (!dumbbellCalculationResult) return null;
+    if (dumbbellCalculationResult.error) {
+      return (
+        <div className="mt-6 p-4 bg-red-900/50 border border-red-700 text-red-300 rounded-md">
+          {dumbbellCalculationResult.error}
+        </div>
+      );
+    }
+
+    const getPlateSummary = (plates: Plate[]) => {
+      return plates.reduce((acc, plate) => {
+        acc[plate.weight] = (acc[plate.weight] || 0) + 1;
+        return acc;
+      }, {} as Record<number, number>);
+    };
+
+    return (
+      <div className="mt-8 p-6 bg-slate-800 rounded-lg shadow-lg">
+        <h2 className="text-2xl font-bold text-center text-blue-400 mb-4">
+          Dumbbell{dumbbellCount === 2 ? "s" : ""} Calculation Result
+        </h2>
+
+        {dumbbellCalculationResult.remainder > 0.01 && (
+          <div className="text-center mb-4">
+            <p className="text-sm text-yellow-400">
+              Could not make exact weight, total off by{" "}
+              {dumbbellCalculationResult.remainder.toFixed(2)} {unit}
+            </p>
+          </div>
+        )}
+
+        <div
+          className={`grid ${
+            dumbbellCount === 2 ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1"
+          } gap-6`}
+        >
+          {/* Dumbbell 1 */}
+          <div className="border border-slate-700 rounded-lg p-4">
+            <h3 className="text-lg font-semibold text-center text-slate-300 mb-2">
+              {dumbbellCount === 2 ? "Dumbbell 1" : "Dumbbell"}
+            </h3>
+            <div className="border-t border-slate-700 pt-4 mb-4">
+              <h4 className="text-sm font-semibold text-slate-300 mb-2">
+                Plates Per Side:
+              </h4>
+              {dumbbellCalculationResult.dumbbell1.platesPerSide.length > 0 ? (
+                <ul className="list-disc list-inside space-y-1 text-slate-300 text-sm">
+                  {Object.entries(
+                    getPlateSummary(
+                      dumbbellCalculationResult.dumbbell1.platesPerSide
+                    )
+                  ).map(([weight, count]) => (
+                    <li key={weight}>
+                      {count} x {weight} {unit}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-slate-400 text-sm">
+                  No plates needed, just the handle.
+                </p>
+              )}
+            </div>
+            <Dumbbell
+              plates={dumbbellCalculationResult.dumbbell1.platesPerSide}
+              unit={unit}
+              handleWeight={parseFloat(handleWeight)}
+              totalWeight={dumbbellCalculationResult.dumbbell1.loadedWeight}
+            />
+          </div>
+
+          {/* Dumbbell 2 */}
+          {dumbbellCount === 2 && dumbbellCalculationResult.dumbbell2 && (
+            <div className="border border-slate-700 rounded-lg p-4">
+              <h3 className="text-lg font-semibold text-center text-slate-300 mb-2">
+                Dumbbell 2
+              </h3>
+              <div className="border-t border-slate-700 pt-4 mb-4">
+                <h4 className="text-sm font-semibold text-slate-300 mb-2">
+                  Plates Per Side:
+                </h4>
+                {dumbbellCalculationResult.dumbbell2.platesPerSide.length >
+                0 ? (
+                  <ul className="list-disc list-inside space-y-1 text-slate-300 text-sm">
+                    {Object.entries(
+                      getPlateSummary(
+                        dumbbellCalculationResult.dumbbell2.platesPerSide
+                      )
+                    ).map(([weight, count]) => (
+                      <li key={weight}>
+                        {count} x {weight} {unit}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-slate-400 text-sm">
+                    No plates needed, just the handle.
+                  </p>
+                )}
+              </div>
+              <Dumbbell
+                plates={dumbbellCalculationResult.dumbbell2.platesPerSide}
+                unit={unit}
+                handleWeight={parseFloat(handleWeight)}
+                totalWeight={dumbbellCalculationResult.dumbbell2.loadedWeight}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="min-h-screen p-4 sm:p-6 md:p-8 flex flex-col items-center">
       <div className="w-full max-w-4xl mx-auto">
         <header className="text-center mb-8">
           <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-cyan-300">
-            Plate Barbell Racking Calculator
+            Plate{" "}
+            {equipmentMode === EquipmentMode.BARBELL ? "Barbell" : "Dumbbell"}{" "}
+            Racking Calculator
           </h1>
           <p className="mt-2 text-lg text-slate-400">
-            Calculate the plates you need to load on your barbell
+            Calculate the plates you need to load on your{" "}
+            {equipmentMode === EquipmentMode.BARBELL ? "barbell" : "dumbbells"}
           </p>
         </header>
 
         <main className="bg-slate-800 p-6 sm:p-8 rounded-xl shadow-2xl">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-end">
-            <div>
-              <label
-                htmlFor="total-lift"
-                className="block text-sm font-medium text-slate-300 mb-1"
+          {/* Equipment Mode Toggle */}
+          <div className="mb-6">
+            <label className="block text-sm font-medium text-slate-300 mb-2 text-center">
+              Equipment Type
+            </label>
+            <div className="flex gap-2 justify-center">
+              <button
+                onClick={() => {
+                  setEquipmentMode(EquipmentMode.BARBELL);
+                  setCalculationResult(null);
+                  setDumbbellCalculationResult(null);
+                }}
+                className={`px-6 py-2 rounded-md font-semibold transition-all ${
+                  equipmentMode === EquipmentMode.BARBELL
+                    ? "bg-blue-600 text-white ring-2 ring-blue-400"
+                    : "bg-slate-700 text-slate-300 hover:bg-slate-600"
+                }`}
               >
-                Total Lift
-              </label>
-              <div className="flex">
-                <input
-                  id="total-lift"
-                  type="number"
-                  value={totalLift}
-                  onChange={(e) => setTotalLift(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded-l-md focus:outline-none focus:ring-2 focus:ring-blue-500 transition"
-                  placeholder="e.g., 225"
-                />
-                <button
-                  onClick={() =>
-                    handleUnitChange(unit === Unit.LB ? Unit.KG : Unit.LB)
-                  }
-                  className="px-4 py-2 bg-slate-600 border border-slate-600 rounded-r-md hover:bg-slate-500 font-semibold transition-colors"
-                >
-                  {unit}
-                </button>
-              </div>
-            </div>
-            <div>
-              <label
-                htmlFor="bar-weight"
-                className="block text-sm font-medium text-slate-300 mb-1"
+                Barbell
+              </button>
+              <button
+                onClick={() => {
+                  setEquipmentMode(EquipmentMode.DUMBBELL);
+                  setCalculationResult(null);
+                  setDumbbellCalculationResult(null);
+                }}
+                className={`px-6 py-2 rounded-md font-semibold transition-all ${
+                  equipmentMode === EquipmentMode.DUMBBELL
+                    ? "bg-blue-600 text-white ring-2 ring-blue-400"
+                    : "bg-slate-700 text-slate-300 hover:bg-slate-600"
+                }`}
               >
-                Bar Weight
-              </label>
-              <div className="flex">
-                <input
-                  id="bar-weight"
-                  type="number"
-                  value={barWeight}
-                  onChange={(e) => setBarWeight(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded-l-md focus:outline-none focus:ring-2 focus:ring-blue-500 transition"
-                  placeholder="e.g., 45"
-                />
-                <button
-                  onClick={() =>
-                    handleUnitChange(unit === Unit.LB ? Unit.KG : Unit.LB)
-                  }
-                  className="px-4 py-2 bg-slate-600 border border-slate-600 rounded-r-md hover:bg-slate-500 font-semibold transition-colors"
-                >
-                  {unit}
-                </button>
-              </div>
+                Dumbbell
+              </button>
             </div>
           </div>
 
-          <div className="mt-6">
-            <button
-              onClick={calculatePlates}
-              className="w-full py-3 bg-blue-600 text-white font-bold text-lg rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-slate-800 transition-transform active:scale-95"
-            >
-              Calculate Plates
-            </button>
-          </div>
+          {/* Barbell Mode Inputs */}
+          {equipmentMode === EquipmentMode.BARBELL && (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-end">
+                <div>
+                  <label
+                    htmlFor="total-lift"
+                    className="block text-sm font-medium text-slate-300 mb-1"
+                  >
+                    Total Lift
+                  </label>
+                  <div className="flex">
+                    <input
+                      id="total-lift"
+                      type="number"
+                      value={totalLift}
+                      onChange={(e) => setTotalLift(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded-l-md focus:outline-none focus:ring-2 focus:ring-blue-500 transition"
+                      placeholder="e.g., 225"
+                    />
+                    <button
+                      onClick={() =>
+                        handleUnitChange(unit === Unit.LB ? Unit.KG : Unit.LB)
+                      }
+                      className="px-4 py-2 bg-slate-600 border border-slate-600 rounded-r-md hover:bg-slate-500 font-semibold transition-colors"
+                    >
+                      {unit}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label
+                    htmlFor="bar-weight"
+                    className="block text-sm font-medium text-slate-300 mb-1"
+                  >
+                    Bar Weight
+                  </label>
+                  <div className="flex">
+                    <input
+                      id="bar-weight"
+                      type="number"
+                      value={barWeight}
+                      onChange={(e) => setBarWeight(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded-l-md focus:outline-none focus:ring-2 focus:ring-blue-500 transition"
+                      placeholder="e.g., 45"
+                    />
+                    <button
+                      onClick={() =>
+                        handleUnitChange(unit === Unit.LB ? Unit.KG : Unit.LB)
+                      }
+                      className="px-4 py-2 bg-slate-600 border border-slate-600 rounded-r-md hover:bg-slate-500 font-semibold transition-colors"
+                    >
+                      {unit}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-6">
+                <button
+                  onClick={calculatePlates}
+                  className="w-full py-3 bg-blue-600 text-white font-bold text-lg rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-slate-800 transition-transform active:scale-95"
+                >
+                  Calculate Plates
+                </button>
+              </div>
+            </>
+          )}
+
+          {/* Dumbbell Mode Inputs */}
+          {equipmentMode === EquipmentMode.DUMBBELL && (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-end">
+                <div>
+                  <label
+                    htmlFor="dumbbell-weight"
+                    className="block text-sm font-medium text-slate-300 mb-1"
+                  >
+                    Target Weight (per dumbbell)
+                  </label>
+                  <div className="flex">
+                    <input
+                      id="dumbbell-weight"
+                      type="number"
+                      value={totalLift}
+                      onChange={(e) => setTotalLift(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded-l-md focus:outline-none focus:ring-2 focus:ring-blue-500 transition"
+                      placeholder="e.g., 50"
+                    />
+                    <button
+                      onClick={() =>
+                        handleUnitChange(unit === Unit.LB ? Unit.KG : Unit.LB)
+                      }
+                      className="px-4 py-2 bg-slate-600 border border-slate-600 rounded-r-md hover:bg-slate-500 font-semibold transition-colors"
+                    >
+                      {unit}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label
+                    htmlFor="handle-weight"
+                    className="block text-sm font-medium text-slate-300 mb-1"
+                  >
+                    Handle Weight
+                  </label>
+                  <div className="flex">
+                    <input
+                      id="handle-weight"
+                      type="number"
+                      value={handleWeight}
+                      onChange={(e) => setHandleWeight(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded-l-md focus:outline-none focus:ring-2 focus:ring-blue-500 transition"
+                      placeholder="e.g., 5"
+                    />
+                    <button
+                      onClick={() =>
+                        handleUnitChange(unit === Unit.LB ? Unit.KG : Unit.LB)
+                      }
+                      className="px-4 py-2 bg-slate-600 border border-slate-600 rounded-r-md hover:bg-slate-500 font-semibold transition-colors"
+                    >
+                      {unit}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-6">
+                <label className="block text-sm font-medium text-slate-300 mb-2">
+                  Number of Dumbbells
+                </label>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setDumbbellCount(1)}
+                    className={`flex-1 px-4 py-2 rounded-md font-semibold transition-all ${
+                      dumbbellCount === 1
+                        ? "bg-blue-600 text-white ring-2 ring-blue-400"
+                        : "bg-slate-700 text-slate-300 hover:bg-slate-600"
+                    }`}
+                  >
+                    1 Dumbbell
+                  </button>
+                  <button
+                    onClick={() => setDumbbellCount(2)}
+                    className={`flex-1 px-4 py-2 rounded-md font-semibold transition-all ${
+                      dumbbellCount === 2
+                        ? "bg-blue-600 text-white ring-2 ring-blue-400"
+                        : "bg-slate-700 text-slate-300 hover:bg-slate-600"
+                    }`}
+                  >
+                    2 Dumbbells (Pair)
+                  </button>
+                </div>
+                <p className="text-xs text-slate-400 mt-2">
+                  {dumbbellCount === 2
+                    ? "Shows the best way to distribute available plates across both dumbbells to get closest to target weight"
+                    : "All available plates will be used for a single dumbbell"}
+                </p>
+              </div>
+
+              <div className="mt-6">
+                <button
+                  onClick={calculateDumbbells}
+                  className="w-full py-3 bg-blue-600 text-white font-bold text-lg rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-slate-800 transition-transform active:scale-95"
+                >
+                  Calculate Plates
+                </button>
+              </div>
+            </>
+          )}
 
           <div className="mt-4 text-center">
             <button
               onClick={() => {
                 setShowCombinations((s) => !s);
-                if (!showCombinations) setCalculationResult(null); // Clear single result when showing all
+                if (!showCombinations) {
+                  setCalculationResult(null);
+                  setDumbbellCalculationResult(null);
+                }
               }}
               className="px-6 py-2 text-sm bg-slate-700 text-slate-300 font-semibold rounded-md hover:bg-slate-600 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:ring-offset-2 focus:ring-offset-slate-800 transition"
             >
               {showCombinations
-                ? "Hide All Possible Lifts"
-                : "Show All Possible Lifts"}
+                ? `Hide All Possible ${
+                    equipmentMode === EquipmentMode.BARBELL
+                      ? "Lifts"
+                      : "Weights"
+                  }`
+                : `Show All Possible ${
+                    equipmentMode === EquipmentMode.BARBELL
+                      ? "Lifts"
+                      : "Weights"
+                  }`}
             </button>
           </div>
 
@@ -411,7 +922,7 @@ const App: React.FC = () => {
                         onChange={(e) =>
                           handleInventoryChange(
                             plate.weight,
-                            parseInt(e.target.value),
+                            parseInt(e.target.value)
                           )
                         }
                         className="w-full px-2 py-1 bg-slate-700 border border-slate-600 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
@@ -465,7 +976,11 @@ const App: React.FC = () => {
                             key={colorClass}
                             type="button"
                             onClick={() => setCustomColor(colorClass)}
-                            className={`w-7 h-7 rounded-full ${colorClass} transition-transform transform hover:scale-110 ${customColor === colorClass ? "ring-2 ring-offset-2 ring-offset-slate-800 ring-cyan-400" : ""}`}
+                            className={`w-7 h-7 rounded-full ${colorClass} transition-transform transform hover:scale-110 ${
+                              customColor === colorClass
+                                ? "ring-2 ring-offset-2 ring-offset-slate-800 ring-cyan-400"
+                                : ""
+                            }`}
                           ></button>
                         ))}
                       </div>
@@ -488,23 +1003,38 @@ const App: React.FC = () => {
                   </form>
                 )}
                 <p className="text-xs text-slate-500 mt-4">
-                  Enter the quantity of each plate available for one side of the
-                  bar.
+                  {equipmentMode === EquipmentMode.BARBELL
+                    ? "Enter the quantity of each plate available for one side of the bar."
+                    : "Enter the total quantity of each plate available (will be distributed across dumbbells)."}
                 </p>
               </div>
             </details>
           </div>
         </main>
 
-        {renderResult()}
+        {equipmentMode === EquipmentMode.BARBELL
+          ? renderResult()
+          : renderDumbbellResult()}
 
         {showCombinations && (
-          <CombinationsTable
-            barWeight={parseFloat(barWeight) || 0}
-            unit={unit}
-            plateInventory={plateInventory}
-            availablePlates={availablePlates}
-          />
+          <>
+            {equipmentMode === EquipmentMode.BARBELL ? (
+              <CombinationsTable
+                barWeight={parseFloat(barWeight) || 0}
+                unit={unit}
+                plateInventory={plateInventory}
+                availablePlates={availablePlates}
+              />
+            ) : (
+              <DumbbellCombinationsTable
+                handleWeight={parseFloat(handleWeight) || 0}
+                unit={unit}
+                plateInventory={plateInventory}
+                availablePlates={availablePlates}
+                dumbbellCount={dumbbellCount}
+              />
+            )}
+          </>
         )}
 
         <Chatbot />

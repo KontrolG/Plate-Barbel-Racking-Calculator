@@ -3,6 +3,11 @@ export enum Unit {
   KG = "kg",
 }
 
+export enum EquipmentMode {
+  BARBELL = "barbell",
+  DUMBBELL = "dumbbell",
+}
+
 export interface Plate {
   weight: number;
   color: string;
@@ -16,6 +21,18 @@ export type PlateInventory = Record<number, number>;
 export interface CalculationResult {
   platesPerSide: Plate[];
   loadedWeight: number;
+  remainder: number;
+  error?: string;
+}
+
+export interface DumbbellResult {
+  platesPerSide: Plate[];
+  loadedWeight: number;
+}
+
+export interface DumbbellCalculationResult {
+  dumbbell1: DumbbellResult;
+  dumbbell2?: DumbbellResult;
   remainder: number;
   error?: string;
 }
