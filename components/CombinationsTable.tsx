@@ -37,17 +37,23 @@ const CombinationsTable: React.FC<CombinationsTableProps> = ({
   availablePlates,
 }) => {
   const combinations = useMemo<Combination[]>(() => {
+    // Only consider plates where we have at least 2 (one for each side)
     const platesInStock = availablePlates
-      .map((plate) => ({ plate, count: plateInventory[plate.weight] || 0 }))
-      .filter((item) => item.count > 0 && item.plate.weight > 0);
+      .map((plate) => ({
+        plate,
+        count: plateInventory[plate.weight] || 0,
+        pairsAvailable: Math.floor((plateInventory[plate.weight] || 0) / 2),
+      }))
+      .filter((item) => item.pairsAvailable > 0 && item.plate.weight > 0);
 
-    // Map where key is side weight, value is the array of plates
+    // Map where key is side weight, value is the array of plates for ONE side
     const combos = new Map<number, Plate[]>();
     combos.set(0, []);
 
-    for (const { plate, count } of platesInStock) {
+    for (const { plate, pairsAvailable } of platesInStock) {
       const currentCombos = Array.from(combos.entries());
-      for (let i = 1; i <= count; i++) {
+      // i represents the number of this plate type to use on ONE side
+      for (let i = 1; i <= pairsAvailable; i++) {
         const addedWeight = i * plate.weight;
         const addedPlates = Array(i).fill(plate);
 
