@@ -1,6 +1,6 @@
 export enum Unit {
-  LB = 'lb',
-  KG = 'kg',
+  LB = "lb",
+  KG = "kg",
 }
 
 export interface Plate {
@@ -21,6 +21,6 @@ export interface CalculationResult {
 }
 
 export interface Message {
-  role: 'user' | 'model';
+  role: "user" | "model";
   content: string;
 }

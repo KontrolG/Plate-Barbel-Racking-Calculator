@@ -19,10 +19,13 @@ const formatPlates = (plates: Plate[], unit: Unit): string => {
   if (!plates || plates.length === 0) {
     return "Bar only";
   }
-  const summary = plates.reduce((acc, plate) => {
-    acc[plate.weight] = (acc[plate.weight] || 0) + 1;
-    return acc;
-  }, {} as Record<number, number>);
+  const summary = plates.reduce(
+    (acc, plate) => {
+      acc[plate.weight] = (acc[plate.weight] || 0) + 1;
+      return acc;
+    },
+    {} as Record<number, number>,
+  );
 
   return Object.entries(summary)
     .sort(([weightA], [weightB]) => Number(weightB) - Number(weightA))
@@ -71,7 +74,7 @@ const CombinationsTable: React.FC<CombinationsTableProps> = ({
       ([sideWeight, plates]) => ({
         totalWeight: barWeight + sideWeight * 2,
         platesPerSide: plates,
-      })
+      }),
     );
 
     allLifts.sort((a, b) => a.totalWeight - b.totalWeight);
@@ -85,7 +88,7 @@ const CombinationsTable: React.FC<CombinationsTableProps> = ({
         if (prevWeight <= 0) return { ...lift, increment: null };
         const increment = ((lift.totalWeight - prevWeight) / prevWeight) * 100;
         return { ...lift, increment };
-      }
+      },
     );
 
     return resultsWithIncrement;
