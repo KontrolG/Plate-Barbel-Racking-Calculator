@@ -118,7 +118,7 @@ const DumbbellCombinationsTable: React.FC<DumbbellCombinationsTableProps> = ({
   }, [handleWeight, plateInventory, availablePlates, dumbbellCount]);
 
   const filteredSingleDumbbellCombinations = useMemo(() => {
-    return singleDumbbellCombinations.filter((combo) => {
+    const filtered = singleDumbbellCombinations.filter((combo) => {
       // Weight filters
       if (filters.minWeight !== null && combo.weight < filters.minWeight) {
         return false;
@@ -127,7 +127,33 @@ const DumbbellCombinationsTable: React.FC<DumbbellCombinationsTableProps> = ({
         return false;
       }
 
-      // Increment filters
+      // Plate selection filter
+      if (filters.selectedPlateWeights.size < availablePlates.length) {
+        const usesOnlySelectedPlates = combo.platesPerSide.every((plate) =>
+          filters.selectedPlateWeights.has(plate.weight)
+        );
+        if (!usesOnlySelectedPlates) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+
+    // Recalculate increments based on filtered results
+    const withRecalculatedIncrements = filtered.map((combo, index, arr) => {
+      if (index === 0) {
+        return { ...combo, increment: null };
+      }
+      const prevWeight = arr[index - 1].weight;
+      if (prevWeight <= 0) return { ...combo, increment: null };
+      const weightDiff = combo.weight - prevWeight;
+      const percentage = (weightDiff / prevWeight) * 100;
+      return { ...combo, increment: { weight: weightDiff, percentage } };
+    });
+
+    // Now apply increment filters to the recalculated data
+    return withRecalculatedIncrements.filter((combo) => {
       if (combo.increment !== null) {
         if (
           filters.minIncrement !== null &&
@@ -152,16 +178,6 @@ const DumbbellCombinationsTable: React.FC<DumbbellCombinationsTableProps> = ({
           filters.maxIncrementPercentage !== null &&
           combo.increment.percentage > filters.maxIncrementPercentage
         ) {
-          return false;
-        }
-      }
-
-      // Plate selection filter
-      if (filters.selectedPlateWeights.size < availablePlates.length) {
-        const usesOnlySelectedPlates = combo.platesPerSide.every((plate) =>
-          filters.selectedPlateWeights.has(plate.weight)
-        );
-        if (!usesOnlySelectedPlates) {
           return false;
         }
       }
@@ -250,7 +266,7 @@ const DumbbellCombinationsTable: React.FC<DumbbellCombinationsTableProps> = ({
   }, [handleWeight, plateInventory, availablePlates, dumbbellCount]);
 
   const filteredPairCombinations = useMemo(() => {
-    return pairCombinations.filter((combo) => {
+    const filtered = pairCombinations.filter((combo) => {
       // For pairs, use dumbbell1Weight as the reference weight
       if (
         filters.minWeight !== null &&
@@ -265,7 +281,33 @@ const DumbbellCombinationsTable: React.FC<DumbbellCombinationsTableProps> = ({
         return false;
       }
 
-      // Increment filters
+      // Plate selection filter
+      if (filters.selectedPlateWeights.size < availablePlates.length) {
+        const usesOnlySelectedPlates = combo.dumbbell1Plates.every((plate) =>
+          filters.selectedPlateWeights.has(plate.weight)
+        );
+        if (!usesOnlySelectedPlates) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+
+    // Recalculate increments based on filtered results
+    const withRecalculatedIncrements = filtered.map((combo, index, arr) => {
+      if (index === 0) {
+        return { ...combo, increment: null };
+      }
+      const prevWeight = arr[index - 1].dumbbell1Weight;
+      if (prevWeight <= 0) return { ...combo, increment: null };
+      const weightDiff = combo.dumbbell1Weight - prevWeight;
+      const percentage = (weightDiff / prevWeight) * 100;
+      return { ...combo, increment: { weight: weightDiff, percentage } };
+    });
+
+    // Now apply increment filters to the recalculated data
+    return withRecalculatedIncrements.filter((combo) => {
       if (combo.increment !== null) {
         if (
           filters.minIncrement !== null &&
@@ -290,16 +332,6 @@ const DumbbellCombinationsTable: React.FC<DumbbellCombinationsTableProps> = ({
           filters.maxIncrementPercentage !== null &&
           combo.increment.percentage > filters.maxIncrementPercentage
         ) {
-          return false;
-        }
-      }
-
-      // Plate selection filter
-      if (filters.selectedPlateWeights.size < availablePlates.length) {
-        const usesOnlySelectedPlates = combo.dumbbell1Plates.every((plate) =>
-          filters.selectedPlateWeights.has(plate.weight)
-        );
-        if (!usesOnlySelectedPlates) {
           return false;
         }
       }

@@ -101,7 +101,7 @@ const MachineCombinationsTable: React.FC<MachineCombinationsTableProps> = ({
   }, [plateInventory, availablePlates]);
 
   const filteredCombinations = useMemo(() => {
-    return combinations.filter((combo) => {
+    const filtered = combinations.filter((combo) => {
       // Weight filters
       if (filters.minWeight !== null && combo.totalWeight < filters.minWeight) {
         return false;
@@ -110,7 +110,34 @@ const MachineCombinationsTable: React.FC<MachineCombinationsTableProps> = ({
         return false;
       }
 
-      // Increment weight filters
+      // Plate selection filter
+      // Only show combinations that use ONLY the selected plates
+      if (filters.selectedPlateWeights.size < availablePlates.length) {
+        const usesOnlySelectedPlates = combo.plates.every((plate) =>
+          filters.selectedPlateWeights.has(plate.weight)
+        );
+        if (!usesOnlySelectedPlates) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+
+    // Recalculate increments based on filtered results
+    const withRecalculatedIncrements = filtered.map((combo, index, arr) => {
+      if (index === 0) {
+        return { ...combo, increment: null };
+      }
+      const prevWeight = arr[index - 1].totalWeight;
+      if (prevWeight <= 0) return { ...combo, increment: null };
+      const weightDiff = combo.totalWeight - prevWeight;
+      const percentage = (weightDiff / prevWeight) * 100;
+      return { ...combo, increment: { weight: weightDiff, percentage } };
+    });
+
+    // Now apply increment filters to the recalculated data
+    return withRecalculatedIncrements.filter((combo) => {
       if (combo.increment !== null) {
         if (
           filters.minIncrement !== null &&
@@ -136,17 +163,6 @@ const MachineCombinationsTable: React.FC<MachineCombinationsTableProps> = ({
           filters.maxIncrementPercentage !== null &&
           combo.increment.percentage > filters.maxIncrementPercentage
         ) {
-          return false;
-        }
-      }
-
-      // Plate selection filter
-      // Only show combinations that use ONLY the selected plates
-      if (filters.selectedPlateWeights.size < availablePlates.length) {
-        const usesOnlySelectedPlates = combo.plates.every((plate) =>
-          filters.selectedPlateWeights.has(plate.weight)
-        );
-        if (!usesOnlySelectedPlates) {
           return false;
         }
       }
