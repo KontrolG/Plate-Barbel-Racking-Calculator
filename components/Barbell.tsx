@@ -25,7 +25,7 @@ const Barbell: React.FC<BarbellProps> = ({ plates, unit }) => {
             {/* Plates */}
             <div className="flex items-center" data-testid="barbell-plates">
                 {sortedPlates.map((plate, index) => (
-                    <div key={`${plate.weight}-${index}`} className={`flex items-center justify-center rounded-md shadow-lg text-slate-800 font-bold ${plate.color} ${plate.widthClass} ${plate.heightClass} -ml-1`}>
+                    <div key={`${plate.weight}-${index}`} className={`flex items-center justify-center rounded-md shadow-lg text-slate-800 font-bold ${plate.color} ${plate.widthClass} ${plate.heightClass}`}>
                          <span className="text-xs text-center transform rotate-90 whitespace-nowrap">{plate.weight}{unit}</span>
                     </div>
                 ))}
