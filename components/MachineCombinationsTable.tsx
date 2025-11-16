@@ -1,6 +1,7 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { Plate, PlateInventory, Unit } from "../types";
 import Machine from "./Machine";
+import FilterControls, { FilterState } from "./FilterControls";
 
 interface Combination {
   totalWeight: number;
@@ -34,6 +35,16 @@ const MachineCombinationsTable: React.FC<MachineCombinationsTableProps> = ({
   plateInventory,
   availablePlates,
 }) => {
+  const [filters, setFilters] = useState<FilterState>({
+    minWeight: null,
+    maxWeight: null,
+    minIncrement: null,
+    maxIncrement: null,
+    minIncrementPercentage: null,
+    maxIncrementPercentage: null,
+    selectedPlateWeights: new Set(availablePlates.map((p) => p.weight)),
+  });
+
   const combinations = useMemo<Combination[]>(() => {
     // For machines, we can use ALL available plates (no pairing needed)
     const platesInStock = availablePlates
@@ -89,6 +100,64 @@ const MachineCombinationsTable: React.FC<MachineCombinationsTableProps> = ({
     return resultsWithIncrement;
   }, [plateInventory, availablePlates]);
 
+  const filteredCombinations = useMemo(() => {
+    return combinations.filter((combo) => {
+      // Weight filters
+      if (filters.minWeight !== null && combo.totalWeight < filters.minWeight) {
+        return false;
+      }
+      if (filters.maxWeight !== null && combo.totalWeight > filters.maxWeight) {
+        return false;
+      }
+
+      // Increment weight filters
+      if (combo.increment !== null) {
+        if (
+          filters.minIncrement !== null &&
+          combo.increment.weight < filters.minIncrement
+        ) {
+          return false;
+        }
+        if (
+          filters.maxIncrement !== null &&
+          combo.increment.weight > filters.maxIncrement
+        ) {
+          return false;
+        }
+
+        // Increment percentage filters
+        if (
+          filters.minIncrementPercentage !== null &&
+          combo.increment.percentage < filters.minIncrementPercentage
+        ) {
+          return false;
+        }
+        if (
+          filters.maxIncrementPercentage !== null &&
+          combo.increment.percentage > filters.maxIncrementPercentage
+        ) {
+          return false;
+        }
+      }
+
+      // Plate selection filter
+      // Only show combinations that use ONLY the selected plates
+      if (filters.selectedPlateWeights.size < availablePlates.length) {
+        const usesOnlySelectedPlates = combo.plates.every((plate) =>
+          filters.selectedPlateWeights.has(plate.weight)
+        );
+        if (!usesOnlySelectedPlates) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }, [combinations, filters, availablePlates.length]);
+
+  const minPossibleWeight = combinations[0]?.totalWeight;
+  const maxPossibleWeight = combinations[combinations.length - 1]?.totalWeight;
+
   if (
     !combinations ||
     (combinations.length <= 1 &&
@@ -114,51 +183,71 @@ const MachineCombinationsTable: React.FC<MachineCombinationsTableProps> = ({
       <h2 className="text-2xl font-bold text-center text-blue-400 mb-6">
         Possible Weight Combinations
       </h2>
-      <div className="overflow-x-auto max-h-[60vh] rounded-md">
-        <table className="w-full text-left table-auto">
-          <thead className="bg-slate-700/50 sticky top-0">
-            <tr>
-              <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
-                Total Weight
-              </th>
-              <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
-                Plates
-              </th>
-              <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
-                Increase
-              </th>
-              <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
-                Visual
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-700">
-            {combinations.map(({ totalWeight, plates, increment }) => (
-              <tr
-                key={totalWeight}
-                className="hover:bg-slate-700/30 transition-colors"
-              >
-                <td className="p-3 font-medium text-slate-200 whitespace-nowrap">
-                  {totalWeight.toFixed(2)} {unit}
-                </td>
-                <td className="p-3 text-slate-300">
-                  {formatPlates(plates, unit)}
-                </td>
-                <td className="p-3 text-slate-300 whitespace-nowrap">
-                  {increment !== null && increment.weight > 0
-                    ? `+${increment.weight.toFixed(
-                        2
-                      )} ${unit} (+${increment.percentage.toFixed(2)}%)`
-                    : "—"}
-                </td>
-                <td className="p-3">
-                  <Machine plates={plates} unit={unit} />
-                </td>
+
+      <FilterControls
+        filters={filters}
+        onFiltersChange={setFilters}
+        availablePlates={availablePlates}
+        plateInventory={plateInventory}
+        unit={unit}
+        minPossibleWeight={minPossibleWeight}
+        maxPossibleWeight={maxPossibleWeight}
+      />
+
+      {filteredCombinations.length === 0 ? (
+        <div className="text-center py-8 text-slate-400">
+          <p>No combinations match the current filters.</p>
+          <p className="text-sm mt-2">Try adjusting your filter settings.</p>
+        </div>
+      ) : (
+        <div className="overflow-x-auto max-h-[60vh] rounded-md">
+          <table className="w-full text-left table-auto">
+            <thead className="bg-slate-700/50 sticky top-0">
+              <tr>
+                <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
+                  Total Weight
+                </th>
+                <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
+                  Plates
+                </th>
+                <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
+                  Increase
+                </th>
+                <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
+                  Visual
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody className="divide-y divide-slate-700">
+              {filteredCombinations.map(
+                ({ totalWeight, plates, increment }) => (
+                  <tr
+                    key={totalWeight}
+                    className="hover:bg-slate-700/30 transition-colors"
+                  >
+                    <td className="p-3 font-medium text-slate-200 whitespace-nowrap">
+                      {totalWeight.toFixed(2)} {unit}
+                    </td>
+                    <td className="p-3 text-slate-300">
+                      {formatPlates(plates, unit)}
+                    </td>
+                    <td className="p-3 text-slate-300 whitespace-nowrap">
+                      {increment !== null && increment.weight > 0
+                        ? `+${increment.weight.toFixed(
+                            2
+                          )} ${unit} (+${increment.percentage.toFixed(2)}%)`
+                        : "—"}
+                    </td>
+                    <td className="p-3">
+                      <Machine plates={plates} unit={unit} />
+                    </td>
+                  </tr>
+                )
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 };

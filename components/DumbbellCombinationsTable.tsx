@@ -1,6 +1,7 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { Plate, PlateInventory, Unit } from "../types";
 import Dumbbell from "./Dumbbell";
+import FilterControls, { FilterState } from "./FilterControls";
 
 interface DumbbellCombination {
   weight: number;
@@ -47,6 +48,16 @@ const DumbbellCombinationsTable: React.FC<DumbbellCombinationsTableProps> = ({
   availablePlates,
   dumbbellCount,
 }) => {
+  const [filters, setFilters] = useState<FilterState>({
+    minWeight: null,
+    maxWeight: null,
+    minIncrement: null,
+    maxIncrement: null,
+    minIncrementPercentage: null,
+    maxIncrementPercentage: null,
+    selectedPlateWeights: new Set(availablePlates.map((p) => p.weight)),
+  });
+
   const singleDumbbellCombinations = useMemo<DumbbellCombination[]>(() => {
     if (dumbbellCount !== 1) return [];
 
@@ -105,6 +116,59 @@ const DumbbellCombinationsTable: React.FC<DumbbellCombinationsTableProps> = ({
 
     return resultsWithIncrement;
   }, [handleWeight, plateInventory, availablePlates, dumbbellCount]);
+
+  const filteredSingleDumbbellCombinations = useMemo(() => {
+    return singleDumbbellCombinations.filter((combo) => {
+      // Weight filters
+      if (filters.minWeight !== null && combo.weight < filters.minWeight) {
+        return false;
+      }
+      if (filters.maxWeight !== null && combo.weight > filters.maxWeight) {
+        return false;
+      }
+
+      // Increment filters
+      if (combo.increment !== null) {
+        if (
+          filters.minIncrement !== null &&
+          combo.increment.weight < filters.minIncrement
+        ) {
+          return false;
+        }
+        if (
+          filters.maxIncrement !== null &&
+          combo.increment.weight > filters.maxIncrement
+        ) {
+          return false;
+        }
+
+        if (
+          filters.minIncrementPercentage !== null &&
+          combo.increment.percentage < filters.minIncrementPercentage
+        ) {
+          return false;
+        }
+        if (
+          filters.maxIncrementPercentage !== null &&
+          combo.increment.percentage > filters.maxIncrementPercentage
+        ) {
+          return false;
+        }
+      }
+
+      // Plate selection filter
+      if (filters.selectedPlateWeights.size < availablePlates.length) {
+        const usesOnlySelectedPlates = combo.platesPerSide.every((plate) =>
+          filters.selectedPlateWeights.has(plate.weight)
+        );
+        if (!usesOnlySelectedPlates) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }, [singleDumbbellCombinations, filters, availablePlates.length]);
 
   const pairCombinations = useMemo<PairCombination[]>(() => {
     if (dumbbellCount !== 2) return [];
@@ -185,6 +249,77 @@ const DumbbellCombinationsTable: React.FC<DumbbellCombinationsTableProps> = ({
     return resultsWithIncrement;
   }, [handleWeight, plateInventory, availablePlates, dumbbellCount]);
 
+  const filteredPairCombinations = useMemo(() => {
+    return pairCombinations.filter((combo) => {
+      // For pairs, use dumbbell1Weight as the reference weight
+      if (
+        filters.minWeight !== null &&
+        combo.dumbbell1Weight < filters.minWeight
+      ) {
+        return false;
+      }
+      if (
+        filters.maxWeight !== null &&
+        combo.dumbbell1Weight > filters.maxWeight
+      ) {
+        return false;
+      }
+
+      // Increment filters
+      if (combo.increment !== null) {
+        if (
+          filters.minIncrement !== null &&
+          combo.increment.weight < filters.minIncrement
+        ) {
+          return false;
+        }
+        if (
+          filters.maxIncrement !== null &&
+          combo.increment.weight > filters.maxIncrement
+        ) {
+          return false;
+        }
+
+        if (
+          filters.minIncrementPercentage !== null &&
+          combo.increment.percentage < filters.minIncrementPercentage
+        ) {
+          return false;
+        }
+        if (
+          filters.maxIncrementPercentage !== null &&
+          combo.increment.percentage > filters.maxIncrementPercentage
+        ) {
+          return false;
+        }
+      }
+
+      // Plate selection filter
+      if (filters.selectedPlateWeights.size < availablePlates.length) {
+        const usesOnlySelectedPlates = combo.dumbbell1Plates.every((plate) =>
+          filters.selectedPlateWeights.has(plate.weight)
+        );
+        if (!usesOnlySelectedPlates) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }, [pairCombinations, filters, availablePlates.length]);
+
+  // Calculate min and max possible weights
+  const minPossibleWeight =
+    dumbbellCount === 1
+      ? singleDumbbellCombinations[0]?.weight
+      : pairCombinations[0]?.dumbbell1Weight;
+
+  const maxPossibleWeight =
+    dumbbellCount === 1
+      ? singleDumbbellCombinations[singleDumbbellCombinations.length - 1]
+          ?.weight
+      : pairCombinations[pairCombinations.length - 1]?.dumbbell1Weight;
+
   const hasInventory =
     plateInventory &&
     Object.values(plateInventory).some((q) => (q as number) > 0);
@@ -212,58 +347,76 @@ const DumbbellCombinationsTable: React.FC<DumbbellCombinationsTableProps> = ({
         <h2 className="text-2xl font-bold text-center text-blue-400 mb-6">
           Possible Dumbbell Weights
         </h2>
-        <div className="overflow-x-auto max-h-[60vh] rounded-md">
-          <table className="w-full text-left table-auto">
-            <thead className="bg-slate-700/50 sticky top-0">
-              <tr>
-                <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
-                  Weight
-                </th>
-                <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
-                  Plates Per Side
-                </th>
-                <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
-                  Increase
-                </th>
-                <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
-                  Visual
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-700">
-              {singleDumbbellCombinations.map(
-                ({ weight, platesPerSide, increment }) => (
-                  <tr
-                    key={`${weight}-${platesPerSide.length}`}
-                    className="hover:bg-slate-700/30 transition-colors"
-                  >
-                    <td className="p-3 font-medium text-slate-200 whitespace-nowrap">
-                      {weight.toFixed(2)} {unit}
-                    </td>
-                    <td className="p-3 text-slate-300">
-                      {formatPlates(platesPerSide, unit)}
-                    </td>
-                    <td className="p-3 text-slate-300 whitespace-nowrap">
-                      {increment !== null && increment.weight > 0
-                        ? `+${increment.weight.toFixed(
-                            2
-                          )} ${unit} (+${increment.percentage.toFixed(2)}%)`
-                        : "—"}
-                    </td>
-                    <td className="p-3">
-                      <Dumbbell
-                        plates={platesPerSide}
-                        unit={unit}
-                        handleWeight={handleWeight}
-                        totalWeight={weight}
-                      />
-                    </td>
-                  </tr>
-                )
-              )}
-            </tbody>
-          </table>
-        </div>
+
+        <FilterControls
+          filters={filters}
+          onFiltersChange={setFilters}
+          availablePlates={availablePlates}
+          plateInventory={plateInventory}
+          unit={unit}
+          minPossibleWeight={minPossibleWeight}
+          maxPossibleWeight={maxPossibleWeight}
+        />
+
+        {filteredSingleDumbbellCombinations.length === 0 ? (
+          <div className="text-center py-8 text-slate-400">
+            <p>No combinations match the current filters.</p>
+            <p className="text-sm mt-2">Try adjusting your filter settings.</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto max-h-[60vh] rounded-md">
+            <table className="w-full text-left table-auto">
+              <thead className="bg-slate-700/50 sticky top-0">
+                <tr>
+                  <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
+                    Weight
+                  </th>
+                  <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
+                    Plates Per Side
+                  </th>
+                  <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
+                    Increase
+                  </th>
+                  <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
+                    Visual
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-700">
+                {filteredSingleDumbbellCombinations.map(
+                  ({ weight, platesPerSide, increment }) => (
+                    <tr
+                      key={`${weight}-${platesPerSide.length}`}
+                      className="hover:bg-slate-700/30 transition-colors"
+                    >
+                      <td className="p-3 font-medium text-slate-200 whitespace-nowrap">
+                        {weight.toFixed(2)} {unit}
+                      </td>
+                      <td className="p-3 text-slate-300">
+                        {formatPlates(platesPerSide, unit)}
+                      </td>
+                      <td className="p-3 text-slate-300 whitespace-nowrap">
+                        {increment !== null && increment.weight > 0
+                          ? `+${increment.weight.toFixed(
+                              2
+                            )} ${unit} (+${increment.percentage.toFixed(2)}%)`
+                          : "—"}
+                      </td>
+                      <td className="p-3">
+                        <Dumbbell
+                          plates={platesPerSide}
+                          unit={unit}
+                          handleWeight={handleWeight}
+                          totalWeight={weight}
+                        />
+                      </td>
+                    </tr>
+                  )
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     );
   }
@@ -281,69 +434,90 @@ const DumbbellCombinationsTable: React.FC<DumbbellCombinationsTableProps> = ({
         Showing matching pairs where both dumbbells have identical weight
         (practical for workouts)
       </p>
-      <div className="overflow-x-auto max-h-[60vh] rounded-md">
-        <table className="w-full text-left table-auto">
-          <thead className="bg-slate-700/50 sticky top-0">
-            <tr>
-              <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
-                Weight Per Dumbbell
-              </th>
-              <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
-                Total (Both)
-              </th>
-              <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
-                Plates Per Side
-              </th>
-              <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
-                Increase
-              </th>
-              <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
-                Visual
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-700">
-            {pairCombinations.map((combo, idx) => (
-              <tr key={idx} className="hover:bg-slate-700/30 transition-colors">
-                <td className="p-3 font-medium text-slate-200 whitespace-nowrap">
-                  {combo.dumbbell1Weight.toFixed(2)} {unit}
-                </td>
-                <td className="p-3 text-slate-300 whitespace-nowrap">
-                  {combo.totalWeight.toFixed(2)} {unit}
-                </td>
-                <td className="p-3 text-slate-300">
-                  {formatPlates(combo.dumbbell1Plates, unit)}
-                </td>
-                <td className="p-3 text-slate-300 whitespace-nowrap">
-                  {combo.increment !== null && combo.increment.weight > 0
-                    ? `+${combo.increment.weight.toFixed(
-                        2
-                      )} ${unit} (+${combo.increment.percentage.toFixed(2)}%)`
-                    : "—"}
-                </td>
-                <td className="p-3">
-                  <div className="flex flex-col gap-2">
-                    <Dumbbell
-                      plates={combo.dumbbell1Plates}
-                      unit={unit}
-                      handleWeight={handleWeight}
-                      totalWeight={combo.dumbbell1Weight}
-                      label="DB1"
-                    />
-                    <Dumbbell
-                      plates={combo.dumbbell2Plates}
-                      unit={unit}
-                      handleWeight={handleWeight}
-                      totalWeight={combo.dumbbell2Weight}
-                      label="DB2"
-                    />
-                  </div>
-                </td>
+
+      <FilterControls
+        filters={filters}
+        onFiltersChange={setFilters}
+        availablePlates={availablePlates}
+        plateInventory={plateInventory}
+        unit={unit}
+        minPossibleWeight={minPossibleWeight}
+        maxPossibleWeight={maxPossibleWeight}
+      />
+
+      {filteredPairCombinations.length === 0 ? (
+        <div className="text-center py-8 text-slate-400">
+          <p>No combinations match the current filters.</p>
+          <p className="text-sm mt-2">Try adjusting your filter settings.</p>
+        </div>
+      ) : (
+        <div className="overflow-x-auto max-h-[60vh] rounded-md">
+          <table className="w-full text-left table-auto">
+            <thead className="bg-slate-700/50 sticky top-0">
+              <tr>
+                <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
+                  Weight Per Dumbbell
+                </th>
+                <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
+                  Total (Both)
+                </th>
+                <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
+                  Plates Per Side
+                </th>
+                <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
+                  Increase
+                </th>
+                <th className="p-3 text-sm font-semibold text-slate-300 tracking-wider">
+                  Visual
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody className="divide-y divide-slate-700">
+              {filteredPairCombinations.map((combo, idx) => (
+                <tr
+                  key={idx}
+                  className="hover:bg-slate-700/30 transition-colors"
+                >
+                  <td className="p-3 font-medium text-slate-200 whitespace-nowrap">
+                    {combo.dumbbell1Weight.toFixed(2)} {unit}
+                  </td>
+                  <td className="p-3 text-slate-300 whitespace-nowrap">
+                    {combo.totalWeight.toFixed(2)} {unit}
+                  </td>
+                  <td className="p-3 text-slate-300">
+                    {formatPlates(combo.dumbbell1Plates, unit)}
+                  </td>
+                  <td className="p-3 text-slate-300 whitespace-nowrap">
+                    {combo.increment !== null && combo.increment.weight > 0
+                      ? `+${combo.increment.weight.toFixed(
+                          2
+                        )} ${unit} (+${combo.increment.percentage.toFixed(2)}%)`
+                      : "—"}
+                  </td>
+                  <td className="p-3">
+                    <div className="flex flex-col gap-2">
+                      <Dumbbell
+                        plates={combo.dumbbell1Plates}
+                        unit={unit}
+                        handleWeight={handleWeight}
+                        totalWeight={combo.dumbbell1Weight}
+                        label="DB1"
+                      />
+                      <Dumbbell
+                        plates={combo.dumbbell2Plates}
+                        unit={unit}
+                        handleWeight={handleWeight}
+                        totalWeight={combo.dumbbell2Weight}
+                        label="DB2"
+                      />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 };
